@@ -130,6 +130,7 @@ class LocalBackend {
       total: mode === 'timeattack' ? null : list.length,
       perQuestionMs: mode === 'classic' ? RULES.CLASSIC_TIME_MS : null,
       gameTimeMs: mode === 'timeattack' ? RULES.TIMEATTACK_MS : null,
+      firstImageUrl: resolveImageUrl(list[0].image_url),
     };
   }
 
@@ -373,6 +374,7 @@ class SupabaseBackend {
     return {
       gameId: r.game_id, mode: r.mode, difficulty: r.difficulty, total: r.total,
       perQuestionMs: r.per_question_ms, gameTimeMs: r.game_time_ms,
+      firstImageUrl: r.first_image_url ? resolveImageUrl(r.first_image_url) : null,
     };
   }
 
@@ -382,6 +384,7 @@ class SupabaseBackend {
     return {
       done: false, questionId: r.question_id, imageUrl: resolveImageUrl(r.image_url), position: r.position,
       total: r.total, category: r.category, difficulty: r.difficulty,
+      nextImageUrl: r.next_image_url ? resolveImageUrl(r.next_image_url) : null,
     };
   }
 
@@ -438,21 +441,33 @@ class SupabaseBackend {
 
 let backendPromise = null;
 
+/** Tiempo máximo para conectar con Supabase antes de pasar al modo local. */
+const CONNECT_TIMEOUT_MS = 8000;
+
+function withTimeout(promise, ms, message) {
+  let t;
+  const timeout = new Promise((_, reject) => { t = setTimeout(() => reject(new GameError(message)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(t));
+}
+
 /** Devuelve el backend activo: Supabase si está configurado y responde; si no, el local. */
 export function getBackend() {
   if (!backendPromise) {
     backendPromise = (async () => {
+      let fallbackReason = 'not-configured';
       if (isSupabaseConfigured()) {
         try {
           const b = new SupabaseBackend();
-          await b.init();
+          await withTimeout(b.init(), CONNECT_TIMEOUT_MS, 'El servidor del juego tardó demasiado en responder.');
           return b;
         } catch (e) {
           console.warn('[REAL OR AI] Supabase no disponible, se usa el modo local:', e);
           if (!CONFIG.OFFLINE_FALLBACK) throw new GameError('No se pudo conectar con el servidor del juego. Intentá más tarde.');
+          fallbackReason = 'unreachable';
         }
       }
       const b = new LocalBackend();
+      b.fallbackReason = fallbackReason;
       await b.init();
       return b;
     })();

@@ -7,6 +7,9 @@ import { readFileSync } from 'node:fs';
 import { RULES, scoreAnswer, summarize, rating, compareRanking } from '../js/scoring.js';
 import { selectQuestions, timeAttackSequence } from '../js/selection.js';
 import { validateName, escapeHtml } from '../js/utils.js';
+import { Countdown } from '../js/timer.js';
+import { DUEL_RULES, DUEL_KEYS, scoreRound, addPoints, duelSummary } from '../js/duel-rules.js';
+import { ACHIEVEMENTS, evaluateGame, emptyProgress, describeAll, recordGame, loadProgress } from '../js/achievements.js';
 
 const bank = JSON.parse(readFileSync(new URL('../data/questions.json', import.meta.url)))
   .questions.map((q) => ({ ...q, is_ai: q.classification === 'IA', active: true }));
@@ -117,4 +120,117 @@ test('reglas coinciden con el SQL del servidor', () => {
   assert.equal(rule('streak5'), RULES.STREAK_BONUSES[5]);
   assert.equal(rule('timeattack_ms'), RULES.TIMEATTACK_MS);
   assert.equal(rule('classic_questions'), RULES.CLASSIC_QUESTIONS);
+});
+
+test('reloj: descuenta el tiempo de carga ya transcurrido', () => {
+  let expired = 0;
+  const t = new Countdown(15000, { onExpire: () => { expired++; } }).start(4000);
+  const rem = t.remaining();
+  assert.ok(rem <= 11000 && rem > 10900, `quedan ~11 s, quedan ${rem}`);
+  assert.ok(t.stop() >= 4000, 'el tiempo informado incluye la carga');
+  const late = new Countdown(15000, { onExpire: () => { expired++; } }).start(20000);
+  assert.equal(late.remaining(), 0, 'si la carga superó el tiempo, se agota enseguida');
+  assert.equal(expired, 1);
+  assert.equal(late.running, false);
+});
+
+const cats = ['people', 'animals', 'landscapes', 'cities', 'food', 'sports', 'everyday', 'objects', 'nature', 'surreal'];
+const perfectClassic = () => ({
+  mode: 'classic', difficulty: 'hard', score: 1650, correct: 10, total: 10, bestStreak: 10,
+  answers: cats.map((category, i) => ({ correct: true, isAi: i % 2 === 0, elapsedMs: 2000, category })),
+});
+
+test('logros: una partida perfecta desbloquea los de partida', () => {
+  const { progress, unlocked } = evaluateGame(emptyProgress(), perfectClassic(), '2026-12-03T00:00:00Z');
+  const ids = unlocked.map((a) => a.id).sort();
+  assert.deepEqual(ids, ['allround', 'first', 'hard', 'legend', 'lightning', 'perfect', 'streak10', 'streak5'].sort());
+  assert.equal(progress.games, 1);
+  assert.equal(progress.aiCorrect, 5);
+  assert.equal(progress.realCorrect, 5);
+  assert.equal(progress.unlocked.perfect, '2026-12-03T00:00:00Z');
+  // no se vuelven a desbloquear
+  assert.equal(evaluateGame(progress, perfectClassic()).unlocked.length, 0);
+});
+
+test('logros: partida floja no regala nada salvo la primera', () => {
+  const game = { mode: 'classic', difficulty: 'mixed', score: 300, correct: 3, total: 10, bestStreak: 2,
+    answers: [{ correct: true, isAi: true, elapsedMs: 8000, category: 'food' }, { correct: false, isAi: false, elapsedMs: 4000, category: 'people' }, { correct: null, isAi: true, elapsedMs: 15000, category: 'cities' }] };
+  const { progress, unlocked } = evaluateGame(emptyProgress(), game);
+  assert.deepEqual(unlocked.map((a) => a.id), ['first']);
+  assert.equal(progress.aiCorrect, 1);
+  assert.equal(progress.realCorrect, 0);
+  assert.deepEqual(progress.categories, ['food']);
+});
+
+test('logros: acumulados (aprendizaje, cazador de IA, veterano) y progreso', () => {
+  let p = emptyProgress();
+  const learning = { mode: 'learning', difficulty: 'mixed', score: 0, correct: 5, total: 10, bestStreak: 1,
+    answers: Array.from({ length: 5 }, () => ({ correct: true, isAi: true, elapsedMs: 9000, category: 'objects' })) };
+  const got = [];
+  for (let i = 0; i < 10; i++) { const r = evaluateGame(p, learning); p = r.progress; got.push(...r.unlocked.map((a) => a.id)); }
+  assert.ok(got.includes('student'), 'tres partidas de aprendizaje');
+  assert.ok(got.includes('aiHunter'), '50 IA acertadas >= 25');
+  assert.ok(got.includes('veteran'), '10 partidas');
+  assert.ok(!got.includes('realDefender'));
+  const real = describeAll(p).find((a) => a.id === 'realDefender');
+  assert.equal(real.unlocked, false);
+  assert.deepEqual([real.current, real.goal], [0, 25]);
+  assert.equal(describeAll(p).length, ACHIEVEMENTS.length);
+});
+
+test('logros: se guardan por jugador y no cuentan partidas marcadas', () => {
+  const mem = new Map();
+  const store = { read: (k, d) => (mem.has(k) ? structuredClone(mem.get(k)) : d), write: (k, v) => mem.set(k, structuredClone(v)) };
+  const history = [{ correct: true, isAi: true, elapsedMs: 1000, question: { category: 'food' } }];
+  const summary = { score: 150, correct: 1, total: 1, bestStreak: 1, flagged: false };
+  assert.deepEqual(recordGame(store, { ...summary, flagged: true }, { name: 'Ana', mode: 'classic', history }), []);
+  assert.equal(loadProgress(store, 'Ana').games, 0);
+  assert.deepEqual(recordGame(store, summary, { name: 'Ana', mode: 'classic', history }).map((a) => a.id), ['first']);
+  assert.equal(loadProgress(store, 'ana').games, 1, 'sin distinguir mayúsculas');
+  assert.equal(loadProgress(store, 'Beto').games, 0, 'otro jugador empieza de cero');
+});
+
+test('duelo: puntos de una ronda (acierto, primero, error, sin responder)', () => {
+  // imagen IA: el jugador 2 acierta más rápido que el 1
+  let r = scoreRound([{ choice: 'ai', ms: 4000 }, { choice: 'ai', ms: 2500 }], true);
+  assert.deepEqual(r.map((x) => [x.correct, x.first, x.points]), [[true, false, 100], [true, true, 150]]);
+  // uno acierta lento, el otro se equivoca rápido: el que acierta igual es "primero"
+  r = scoreRound([{ choice: 'real', ms: 900 }, { choice: 'ai', ms: 9000 }], true);
+  assert.deepEqual(r.map((x) => [x.correct, x.first, x.points]), [[false, false, -50], [true, true, 150]]);
+  // nadie responde
+  r = scoreRound([null, null], false);
+  assert.deepEqual(r.map((x) => [x.correct, x.points]), [[null, 0], [null, 0]]);
+  // empate exacto de tiempo: ambos se llevan el bonus
+  r = scoreRound([{ choice: 'real', ms: 1200 }, { choice: 'real', ms: 1200 }], false);
+  assert.ok(r.every((x) => x.first && x.points === DUEL_RULES.CORRECT + DUEL_RULES.FIRST_BONUS));
+});
+
+test('duelo: el puntaje no baja de 0 y las teclas son A/S y K/L', () => {
+  assert.equal(addPoints(0, -50), 0);
+  assert.equal(addPoints(30, -50), 0);
+  assert.equal(addPoints(100, 150), 250);
+  assert.deepEqual(DUEL_KEYS.a, [0, 'real']);
+  assert.deepEqual(DUEL_KEYS.s, [0, 'ai']);
+  assert.deepEqual(DUEL_KEYS.k, [1, 'real']);
+  assert.deepEqual(DUEL_KEYS.l, [1, 'ai']);
+});
+
+test('duelo: ganador, desempates y empate', () => {
+  const round = (a, b) => ({ results: [a, b] });
+  const ok = (ms, first = false) => ({ correct: true, first, points: 0, ms });
+  const bad = (ms) => ({ correct: false, first: false, points: 0, ms });
+  const rounds = [round(ok(1000, true), bad(800)), round(ok(3000), ok(2000, true))];
+  let s = duelSummary(['Ana', 'Beto'], rounds, [250, 150]);
+  assert.equal(s.winner, 0);
+  assert.equal(s.players[0].correct, 2);
+  assert.equal(s.players[1].firsts, 1);
+  assert.equal(s.players[0].avgMs, 2000);
+  // mismo puntaje: gana el que tiene más aciertos
+  s = duelSummary(['Ana', 'Beto'], rounds, [200, 200]);
+  assert.equal(s.winner, 0);
+  // todo igual: empate
+  const same = [round(ok(1000), ok(1000))];
+  assert.equal(duelSummary(['Ana', 'Beto'], same, [100, 100]).winner, null);
+  // nadie respondió nada: empate (sin NaN)
+  assert.equal(duelSummary(['Ana', 'Beto'], [round({ correct: null, ms: null }, { correct: null, ms: null })], [0, 0]).winner, null);
 });

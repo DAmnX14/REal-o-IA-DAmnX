@@ -282,7 +282,10 @@ begin
     'game_id', v_game, 'mode', p_mode, 'difficulty', p_difficulty,
     'total', case when p_mode = 'timeattack' then null else array_length(v_ids, 1) end,
     'per_question_ms', case when p_mode = 'classic' then public._rule('classic_ms') end,
-    'game_time_ms', case when p_mode = 'timeattack' then public._rule('timeattack_ms') end);
+    'game_time_ms', case when p_mode = 'timeattack' then public._rule('timeattack_ms') end,
+    -- Solo la URL (nombre neutro, sin clasificación) para precargarla antes de pedir la pregunta:
+    -- así el tiempo de descarga no se descuenta del reloj del jugador.
+    'first_image_url', (select q.image_url from public.questions q where q.id = v_ids[1]));
 end $$;
 
 -- Entrega la siguiente imagen (sin revelar su clasificación)
@@ -310,7 +313,9 @@ begin
   return jsonb_build_object(
     'done', false, 'question_id', a.question_id, 'image_url', q.image_url, 'position', a.position,
     'total', case when g.mode = 'timeattack' then null else array_length(g.question_ids, 1) end,
-    'category', q.category, 'difficulty', q.difficulty);
+    'category', q.category, 'difficulty', q.difficulty,
+    -- URL de la imagen siguiente (sin clasificación) para precargarla durante la devolución.
+    'next_image_url', (select nq.image_url from public.questions nq where nq.id = g.question_ids[a.position + 1]));
 end $$;
 
 -- Registra la respuesta, la corrige y calcula los puntos en el servidor

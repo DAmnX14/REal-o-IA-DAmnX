@@ -10,9 +10,12 @@ import { sound } from './sound.js';
 import { music } from './music.js';
 import { storage } from './storage.js';
 import { RULES } from './scoring.js';
+import { recordGame, loadProgress, unlockedBlockHtml, achievementsScreenHtml } from './achievements.js';
+import { DuelController } from './duel.js';
+import { attachLoupe } from './loupe.js';
 import { $, $$, el, escapeHtml, validateName, shuffle, resolveImageUrl, NAME_MAX, MODE_LABELS, DIFFICULTY_LABELS } from './utils.js';
 
-const ROUTES = { home: '', ranking: 'ranking', howto: 'como-jugar', stats: 'estadisticas', credits: 'creditos', name: 'jugar' };
+const ROUTES = { home: '', ranking: 'ranking', howto: 'como-jugar', stats: 'estadisticas', credits: 'creditos', name: 'jugar', achievements: 'logros' };
 const SCREEN_BY_ROUTE = Object.fromEntries(Object.entries(ROUTES).map(([k, v]) => [v, k]));
 
 const app = {
@@ -38,13 +41,14 @@ function show(name, { push = true } = {}) {
     app.controller.state.ended = true;
     app.controller._cleanup();
   }
+  if (app.screen === 'duel' && name !== 'duel' && name !== 'duel-results') duel.stop();
   $$('.screen').forEach((s) => {
     const active = s.id === `screen-${name}`;
     s.hidden = !active;
     s.classList.toggle('active', active);
   });
   document.body.dataset.screen = name;
-  music.play(name === 'game' ? 'suspense' : 'menu');
+  music.play(name === 'game' || name === 'duel' ? 'suspense' : 'menu');
   app.screen = name;
   if (name !== 'home') intro.stop(); else intro.start();
   window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
@@ -54,11 +58,12 @@ function show(name, { push = true } = {}) {
   }
   const heading = $(`#screen-${name} h1, #screen-${name} h2`);
   heading?.setAttribute('tabindex', '-1');
-  if (name !== 'home' && name !== 'game') heading?.focus({ preventScroll: true });
+  if (name !== 'home' && name !== 'game' && name !== 'duel') heading?.focus({ preventScroll: true });
   // Carga de contenido por pantalla
   if (name === 'ranking') ranking.open(app.rankingOpts || {});
   if (name === 'stats') loadStats(getBackend);
   if (name === 'credits') loadCredits();
+  if (name === 'achievements') loadAchievements();
   if (name === 'name') prepareNameScreen();
   app.rankingOpts = null;
 }
@@ -66,8 +71,10 @@ function show(name, { push = true } = {}) {
 window.addEventListener('popstate', () => {
   const route = location.hash.replace(/^#\/?/, '');
   const screen = SCREEN_BY_ROUTE[route] || 'home';
-  if (app.screen === 'game' && app.controller?.state && !app.controller.state.ended) {
-    if (!confirm('¿Abandonar la partida? No se guardará el resultado.')) {
+  const inGame = app.screen === 'game' && app.controller?.state && !app.controller.state.ended;
+  const inDuel = app.screen === 'duel' && duel.active;
+  if (inGame || inDuel) {
+    if (!confirm(inDuel ? '¿Terminar el duelo? Se pierde el resultado.' : '¿Abandonar la partida? No se guardará el resultado.')) {
       history.pushState({}, '', '#/jugar');
       return;
     }
@@ -166,12 +173,64 @@ function bindModeScreen() {
   if (diff) diff.checked = true;
   $$('input[name="difficulty"]').forEach((r) => r.addEventListener('change', () => storage.setPref('difficulty', r.value)));
   $('#btn-change-name').addEventListener('click', () => show('name'));
+  // Duelo: se piden los dos nombres (el jugador 1 arranca con el nombre actual)
+  const syncDuelSetup = () => {
+    const isDuel = $('input[name="mode"]:checked')?.value === 'duel';
+    $('#duel-setup').hidden = !isDuel;
+    if (isDuel && !$('#duel-p1').value) $('#duel-p1').value = app.player || '';
+  };
+  $$('input[name="mode"]').forEach((r) => r.addEventListener('change', () => {
+    syncDuelSetup();
+    if (r.value === 'duel' && r.checked) setTimeout(() => ($('#duel-p1').value ? $('#duel-p2') : $('#duel-p1')).focus(), 50);
+  }));
+  syncDuelSetup();
   $('#mode-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const mode = $('input[name="mode"]:checked')?.value || 'classic';
     const difficulty = $('input[name="difficulty"]:checked')?.value || 'mixed';
+    if (mode === 'duel') return startDuel(difficulty);
     await startGame({ mode, difficulty });
   });
+  $('#btn-duel-rematch').addEventListener('click', () => runDuel(() => duel.rematch()));
+  $('#btn-duel-modes').addEventListener('click', () => goToModes(false));
+}
+
+/** Valida los dos nombres del duelo y lo arranca. */
+function startDuel(difficulty) {
+  const err = $('#duel-error');
+  const inputs = [$('#duel-p1'), $('#duel-p2')];
+  const checks = inputs.map((i) => validateName(i.value));
+  const bad = checks.findIndex((c) => !c.ok);
+  inputs.forEach((i, k) => i.setAttribute('aria-invalid', String(!checks[k].ok)));
+  if (bad >= 0) {
+    err.textContent = `Jugador ${bad + 1}: ${checks[bad].error}`;
+    inputs[bad].focus();
+    return;
+  }
+  if (checks[0].value.toLowerCase() === checks[1].value.toLowerCase()) {
+    err.textContent = 'Los dos jugadores necesitan nombres distintos.';
+    inputs[1].setAttribute('aria-invalid', 'true');
+    inputs[1].focus();
+    return;
+  }
+  err.textContent = '';
+  const names = checks.map((c) => c.value);
+  return runDuel(() => duel.start({ names, difficulty }));
+}
+
+async function runDuel(fn) {
+  const btns = [$('#btn-start'), $('#btn-duel-rematch')];
+  btns.forEach((b) => { b.disabled = true; b.classList.add('loading'); });
+  sound.unlock();
+  try {
+    await fn();
+    history.pushState({ screen: 'duel' }, '', '#/jugar');
+  } catch (err) {
+    toast(err.message || 'No se pudo iniciar el duelo.', 'error');
+    if (app.screen === 'duel') show('mode', { push: false });
+  } finally {
+    btns.forEach((b) => { b.disabled = false; b.classList.remove('loading'); });
+  }
 }
 
 async function startGame({ mode, difficulty }) {
@@ -187,8 +246,11 @@ async function startGame({ mode, difficulty }) {
         backend, show: (s) => show(s, { push: s !== 'game' }), toast,
         onFinish: (summary, ctx) => {
           app.lastGame = { mode: ctx.mode, difficulty: ctx.difficulty };
+          const unlocked = recordGame(storage, summary, ctx);
+          ctx.achievementsHtml = unlockedBlockHtml(unlocked, loadProgress(storage, ctx.name));
           renderResults(summary, ctx);
           show('results', { push: false });
+          if (unlocked.length) setTimeout(() => sound.play('streak'), 700);
         },
       });
     }
@@ -223,9 +285,24 @@ async function loadCredits() {
   }
 }
 
+/* -------------------- Logros -------------------- */
+
+function loadAchievements() {
+  const box = $('#achievements-body');
+  if (!app.player) {
+    box.innerHTML = `<div class="card narrow center"><p>Los logros se guardan con tu nombre o apodo.</p>
+      <p class="muted">Ingresá tu nombre y jugá una partida para empezar a desbloquearlos.</p>
+      <button id="btn-ach-name" class="btn btn-primary" type="button">▶ Ingresar mi nombre</button></div>`;
+    $('#btn-ach-name').addEventListener('click', () => show('name'));
+    return;
+  }
+  box.innerHTML = achievementsScreenHtml(app.player, loadProgress(storage, app.player));
+}
+
 /* -------------------- Inicialización -------------------- */
 
 const ranking = new RankingView(getBackend);
+const duel = new DuelController({ show: (s) => show(s, { push: false }), toast });
 
 function bindGlobal() {
   const unlockAudio = () => { sound.unlock(); music.unlock(); };
@@ -285,6 +362,12 @@ function bindGlobal() {
     show('ranking');
   });
   $('#btn-results-home').addEventListener('click', () => show('home'));
+  // Enlace «ver todos» del bloque de logros (se crea dinámicamente en los resultados)
+  $('#results-body').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-go-achievements]')) return;
+    e.preventDefault();
+    show('achievements');
+  });
   $('#btn-results-modes').addEventListener('click', () => goToModes(false));
 
   // Textos de reglas tomados de scoring.js (fuente única)
@@ -299,6 +382,8 @@ function bindGlobal() {
 
 async function init() {
   bindGlobal();
+  attachLoupe($('#stage'), $('#q-image'));
+  attachLoupe($('#duel-stage'), $('#duel-image'));
   bindNameForm();
   bindModeScreen();
   const route = location.hash.replace(/^#\/?/, '');
@@ -310,11 +395,15 @@ async function init() {
   const status = $('#conn-status');
   try {
     const backend = await getBackend();
+    const unreachable = backend.fallbackReason === 'unreachable';
     status.className = `pill ${backend.kind === 'online' ? 'online' : 'local'}`;
     status.textContent = backend.kind === 'online' ? '● En línea' : '● Modo local';
     status.title = backend.kind === 'online'
       ? 'Conectado a Supabase: ranking global compartido entre dispositivos.'
-      : 'Sin Supabase configurado: el ranking se guarda solo en este dispositivo.';
+      : unreachable
+        ? 'El servidor del juego no responde: se juega en modo local y el ranking se guarda solo en este dispositivo.'
+        : 'Sin Supabase configurado: el ranking se guarda solo en este dispositivo.';
+    if (unreachable) toast('El servidor del juego no responde. Podés jugar igual: el ranking se guarda en este dispositivo.', 'info');
     const r = backend.report;
     $('#bank-status').textContent = `${r.valid} imágenes verificadas (${r.real} reales · ${r.ai} IA)`;
     if (!r.playable) {

@@ -17,11 +17,15 @@ export class Countdown {
     this._lastSecond = null;
   }
 
-  start() {
+  /**
+   * @param {number} [alreadyElapsedMs=0] tiempo que ya corrió antes de mostrar el reloj
+   *   (p. ej. lo que tardó en cargar la imagen, que el servidor ya está contando).
+   */
+  start(alreadyElapsedMs = 0) {
     this.stop();
-    this.startedAt = performance.now();
+    this.startedAt = performance.now() - Math.max(0, alreadyElapsedMs);
     this.stoppedAt = null;
-    this._lastSecond = Math.ceil(this.durationMs / 1000);
+    this._lastSecond = Math.ceil(this.remaining() / 1000);
     this._interval = setInterval(() => this._tick(), 50);
     this._tick();
     return this;

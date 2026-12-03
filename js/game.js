@@ -51,7 +51,7 @@ export class GameController {
     $('#btn-quit').addEventListener('click', () => this.quit());
     $('#btn-retry-image').addEventListener('click', () => this._showQuestion(this.state?.current, true));
     document.addEventListener('keydown', (e) => {
-      if (!this.state || e.target.matches('input, textarea, select')) return;
+      if (!this.state || e.target?.closest?.('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       if (this.state.phase === 'question') {
         if (k === 'r' || k === 'arrowleft') { e.preventDefault(); this.answer('real'); }
@@ -67,6 +67,13 @@ export class GameController {
   async start({ name, mode, difficulty }) {
     this._cleanup();
     const info = await this.backend.startGame({ name, mode, difficulty });
+    // Precarga de la primera imagen ANTES de pedirla: el reloj del servidor arranca al entregarla,
+    // así que la descarga no le resta tiempo al jugador. En contrarreloj el reloj de la partida
+    // ya corre, por eso no se espera.
+    if (info.firstImageUrl) {
+      const first = preloadImage(info.firstImageUrl);
+      if (mode !== 'timeattack') await first;
+    }
     this.state = {
       ...info, name, phase: 'loading', score: 0, streak: 0, bestStreak: 0, answered: 0,
       history: [], current: null, startedAt: Date.now(), busy: false, ended: false,
@@ -112,6 +119,7 @@ export class GameController {
     }
     if (st.ended) return;
     if (q.done) return this.end(q.reason);
+    q.receivedAt = performance.now(); // desde acá el servidor ya cuenta el tiempo de esta imagen
     st.current = q;
     await this._showQuestion(q);
   }
@@ -134,7 +142,6 @@ export class GameController {
       return;
     }
     img.src = q.imageUrl;
-    stage.style.setProperty('--bg', `url("${q.imageUrl.replace(/"/g, '%22')}")`);
     img.alt = `Imagen ${q.position}: ¿fotografía real o generada por inteligencia artificial?`;
     pulse(stage, 'enter');
     if (q.nextImageUrl) preloadImage(q.nextImageUrl);
@@ -149,11 +156,14 @@ export class GameController {
     this._setButtons(true);
 
     if (st.mode === 'classic') {
+      // En línea, el servidor mide desde que entregó la imagen: el reloj en pantalla descuenta
+      // lo que tardó en cargar para mostrar el tiempo real que queda (y no uno optimista).
+      const alreadyElapsed = this.backend.kind === 'online' && q.receivedAt ? performance.now() - q.receivedAt : 0;
       this.qTimer = new Countdown(st.perQuestionMs, {
         onTick: (rem, f) => this._setTimerDisplay(rem, f),
         onSecond: (s) => { if (s <= 5 && s > 0) sound.play(s <= 3 ? 'tickUrgent' : 'tick'); },
         onExpire: () => this.answer(null),
-      }).start();
+      }).start(alreadyElapsed);
     } else {
       this.qTimer = new Stopwatch().start();
     }
@@ -308,7 +318,7 @@ export class GameController {
             <div class="fb-total ${r.points.total ? '' : 'zero'}">+${r.points.total}<small>puntos</small></div>
           </header>
           <div class="fb-main">
-            <figure class="fb-image" style="--bg:url('${safeImg}')">
+            <figure class="fb-image">
               <img src="${safeImg}" alt="${escapeHtml(q.title)}">
               <figcaption class="stamp ${r.isAi ? 'stamp-ai' : 'stamp-real'}">${truth}</figcaption>
             </figure>
@@ -330,7 +340,7 @@ export class GameController {
           <div class="fb-total ${r.points.total ? '' : 'zero'}">+${r.points.total}<small>puntos</small></div>
         </header>
         <div class="fb-main">
-          <figure class="fb-image" style="--bg:url('${safeImg}')">
+          <figure class="fb-image">
             <img src="${safeImg}" alt="${escapeHtml(q.title)}">
             <figcaption class="stamp ${r.isAi ? 'stamp-ai' : 'stamp-real'}">${truth}</figcaption>
           </figure>
@@ -535,6 +545,7 @@ export function renderResults(summary, ctx) {
       ${stats.map(([k, v, c]) => `<div class="stat ${c || ''}"><span class="stat-v">${escapeHtml(String(v))}</span><span class="stat-k">${escapeHtml(k)}</span></div>`).join('')}
     </div>
     ${rankLine}
+    ${ctx.achievementsHtml || ''}
     <details class="review" ${ctx.mode === 'timeattack' ? 'open' : ''}>
       <summary>Revisar las imágenes de la partida (${ctx.history.length})</summary>
       <ol class="review-list">

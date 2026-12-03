@@ -479,17 +479,10 @@ ul.clean { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8
    botón de música y pie de marca
    ===================================================================== */
 
-/* La imagen siempre entra completa en el recuadro; el espacio sobrante se
-   rellena con una copia difuminada de la misma imagen (sin bandas negras). */
+/* La imagen siempre entra completa en el recuadro, sobre un fondo liso
+   (sin copia difuminada de la imagen detrás). */
 .stage { isolation: isolate; }
-.stage::before {
-  content: ''; position: absolute; inset: -40px; z-index: -1;
-  background: var(--bg, none) center / cover no-repeat;
-  filter: blur(28px) brightness(.45) saturate(1.2);
-  transform: scale(1.1);
-  transition: background-image .3s;
-}
-.stage img { position: relative; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 10px 30px rgba(0, 0, 0, .55)); }
+.stage img { position: relative; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
 .q-meta { z-index: 2; }
 
 /* Botón de música */
@@ -523,7 +516,6 @@ ul.clean { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8
   position: relative; margin: 0; border-radius: 18px; overflow: hidden; isolation: isolate;
   aspect-ratio: 4 / 3; display: grid; place-items: center; border: 1px solid var(--line-strong); background: #04060f;
 }
-.fb-image::before { content: ''; position: absolute; inset: -30px; z-index: -1; background: var(--bg) center / cover; filter: blur(22px) brightness(.45); }
 .fb-image img { width: 100%; height: 100%; object-fit: contain; }
 .stamp {
   position: absolute; right: 12px; bottom: 12px; padding: 6px 14px; border-radius: 10px;
@@ -607,3 +599,41 @@ body[data-screen="game"] .site-footer { display: none; }
 .medal.gold { box-shadow: 0 0 18px rgba(242, 194, 48, .8); }
 @media (max-width: 560px) { .ies-chip span { display: none; } .ies-chip { padding: 3px; margin-left: 8px; } }
 @media (max-width: 860px) { .ies-badge { margin-left: auto; margin-right: auto; } }
+
+/* ==================== Logros e insignias ==================== */
+.home-secondary { grid-template-columns: repeat(2, 1fr); }
+
+.ach-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.ach-badge { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.ach-ico { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; font-size: 1.7rem; background: var(--surface-3); border: 2px solid var(--line-strong); }
+.ach-text { display: grid; gap: 3px; min-width: 0; }
+.ach-text strong { font-family: var(--font-display); font-size: 1rem; }
+.ach-desc { font-size: .85rem; color: var(--text-2); line-height: 1.35; }
+.ach-date, .ach-count { font-size: .75rem; color: var(--muted); }
+.ach-badge.on { border-color: rgba(251, 191, 36, .45); background: linear-gradient(135deg, rgba(251, 191, 36, .12), rgba(139, 92, 246, .1)); }
+.ach-badge.on .ach-ico { border-color: var(--gold); background: radial-gradient(circle at 35% 30%, rgba(253, 230, 138, .45), rgba(217, 119, 6, .25)); box-shadow: 0 0 18px rgba(251, 191, 36, .3); }
+.ach-badge.off .ach-ico { filter: grayscale(1); opacity: .45; }
+.ach-badge.off strong { color: var(--text-2); }
+
+.ach-progress { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; margin-top: 4px; }
+.ach-progress span { display: block; height: 100%; border-radius: inherit; background: var(--grad); }
+.ach-progress.big { height: 10px; margin-top: 10px; }
+
+.achievements-new { margin: 18px 0; padding: 18px; border-radius: 20px; border: 1px solid rgba(251, 191, 36, .4); background: linear-gradient(135deg, rgba(251, 191, 36, .1), rgba(139, 92, 246, .08)); }
+.achievements-new h3 { margin: 0 0 12px; text-align: center; font-size: 1.3rem; color: var(--gold); }
+.achievements-new p { margin: 12px 0 0; }
+.achievements-new a { color: var(--cyan); }
+.ach-badge.fresh { animation: badge-pop .6s cubic-bezier(.2, 1.4, .4, 1) both; animation-delay: calc(.35s + var(--i, 0) * .15s); }
+.ach-badge.fresh .ach-ico { animation: badge-shine 2.4s ease-in-out infinite; animation-delay: calc(1s + var(--i, 0) * .15s); }
+@keyframes badge-pop { from { opacity: 0; transform: scale(.6) translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes badge-shine { 0%, 100% { box-shadow: 0 0 14px rgba(251, 191, 36, .25); } 50% { box-shadow: 0 0 28px rgba(251, 191, 36, .6); } }
+
+.ach-summary { text-align: center; margin-bottom: 16px; }
+.ach-player { margin: 0 0 6px; color: var(--text-2); }
+.ach-total { display: flex; gap: 8px; align-items: baseline; justify-content: center; }
+.ach-num { font: 700 2.6rem var(--font-display); background: linear-gradient(135deg, #fde68a, #f59e0b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+@media (max-width: 520px) {
+  .ach-grid { grid-template-columns: 1fr; }
+  .ach-ico { width: 44px; height: 44px; font-size: 1.4rem; }
+}

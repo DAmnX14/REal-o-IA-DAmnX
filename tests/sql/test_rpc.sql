@@ -18,15 +18,22 @@ create temporary table _t (k text primary key, v jsonb);
 
 -- ---------- 1. Partida clásica perfecta y rápida ----------
 do $$
-declare dev uuid := gen_random_uuid(); r jsonb; g uuid; q jsonb; a jsonb; v_ai boolean; i int; n_ai int := 0; last_cat text; same_cat int := 0;
+declare dev uuid := gen_random_uuid(); r jsonb; g uuid; q jsonb; a jsonb; v_ai boolean; i int; n_ai int := 0; last_cat text; same_cat int := 0; expected_url text;
 begin
   r := public.start_game(dev, '  Tester   Uno ', 'classic', 'mixed');
   g := (r->>'game_id')::uuid;
   assert (r->>'total')::int = 10, 'classic total 10';
+  assert not (r ? 'is_ai'), 'start_game must not reveal answers';
+  expected_url := r->>'first_image_url';
+  assert expected_url is not null, 'start_game returns first_image_url for preloading';
   for i in 1..10 loop
     q := public.next_question(g, dev);
     assert (q->>'done')::boolean = false, 'question available';
     assert not (q ? 'is_ai'), 'next_question must not reveal the answer';
+    -- la URL anunciada para precargar es la de la imagen que efectivamente se entrega
+    assert q->>'image_url' = expected_url, 'preloaded url matches served image at ' || i;
+    expected_url := q->>'next_image_url';
+    if i = 10 then assert expected_url is null, 'no next image after the last one'; end if;
     -- la misma llamada sin responder devuelve la misma imagen (no se puede saltar)
     assert public.next_question(g, dev)->>'question_id' = q->>'question_id', 'pending question is stable';
     select is_ai into v_ai from public.questions where id = q->>'question_id';

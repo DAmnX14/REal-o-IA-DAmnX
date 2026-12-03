@@ -87,7 +87,7 @@ try {
   check(await page.isVisible('text=¿Podés distinguir lo real de lo artificial?'), 'eslogan visible');
   check(/ArceTech®/.test((await page.textContent('.site-footer')).replace(/\s+/g, '')), 'marca ArceTech® en el pie');
   check(await page.evaluate(() => getComputedStyle(document.querySelector('.bg-aurora .a1')).animationName === 'drift1' && getComputedStyle(document.querySelector('.bg-floor')).animationName === 'floorMove'), 'fondo animado activo');
-  check(await page.evaluate(() => getComputedStyle(document.querySelector('#btn-play')).animationName.includes('gradientFlow')), 'botón principal animado');
+  check(await page.evaluate(() => getComputedStyle(document.querySelector('#btn-play')).animationName !== 'none'), 'botón principal animado');
   await page.click('#btn-motion');
   check(await page.evaluate(() => document.body.classList.contains('reduce-motion')), 'botón ✨ apaga las animaciones');
   await page.click('#btn-motion');

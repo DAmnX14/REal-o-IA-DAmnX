@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>REAL OR AI – ¿Podés distinguir lo real de lo artificial?</title>
   <meta name="description" content="Videojuego educativo: descubrí si cada imagen es una fotografía real o fue generada por inteligencia artificial. Ranking global, modo contrarreloj y modo aprendizaje.">
-  <meta name="theme-color" content="#070a1a">
+  <meta name="theme-color" content="#070908">
   <meta property="og:title" content="REAL OR AI – ¿Podés distinguir la realidad?">
   <meta property="og:description" content="¿Foto real o generada por IA? Poné a prueba tu ojo.">
   <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/animations.css">
   <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/forense.css">
   <script type="module" src="js/app.js"></script>
 </head>
 <body data-screen="home">
@@ -29,7 +30,6 @@
       <img src="assets/icons/logo.svg" alt="" width="34" height="34">
       <span>REAL <em>OR</em> AI</span>
     </a>
-    <a class="ies-chip" href="#/" data-go="home" aria-label="IES N° 10 Jujuy"><img src="assets/icons/ies10-sm.png" alt="Logo IES N° 10 Jujuy" width="34" height="34"><span>IES N° 10 · Jujuy</span></a>
     <div class="topbar-right">
       <span id="conn-status" class="pill" role="status">● Conectando…</span>
       <button id="btn-motion" class="icon-btn" type="button" aria-pressed="true" aria-label="Animaciones"><span class="ico" aria-hidden="true">✨</span></button>
@@ -43,16 +43,17 @@
     <section class="screen screen-home" id="screen-home" aria-labelledby="home-title">
       <div class="home-grid">
         <div class="home-copy">
-          <div class="ies-badge"><img src="assets/icons/ies10-sm.png" alt="Logo IES N° 10 Jujuy" width="64" height="64"><span>Proyecto del <strong>IES N° 10</strong> · Jujuy</span></div>
-          <p class="kicker">Juego educativo · Alfabetización visual</p>
+          <p class="case-id"><span>EXP. N.º 2026-RAI</span><span>ESTADO: <b>CASO ABIERTO</b></span></p>
+          <p class="kicker">Laboratorio de verificación visual</p>
           <h1 id="home-title" class="logo-title">REAL <span>OR</span> AI</h1>
           <p class="slogan">¿Podés distinguir lo real de lo artificial?</p>
           <div class="home-actions">
-            <button id="btn-play" class="btn btn-primary btn-xl" type="button" data-go="play">▶ JUGAR AHORA</button>
+            <button id="btn-play" class="btn btn-primary btn-xl" type="button" data-go="play">▶ INICIAR INVESTIGACIÓN</button>
             <div class="home-secondary">
               <button class="btn btn-ghost" type="button" data-go="ranking">🏆 RANKING GLOBAL</button>
               <button class="btn btn-ghost" type="button" data-go="howto">❓ CÓMO JUGAR</button>
               <button class="btn btn-ghost" type="button" data-go="stats">📊 ESTADÍSTICAS</button>
+              <button class="btn btn-ghost" type="button" data-go="achievements">🏅 MIS LOGROS</button>
             </div>
           </div>
           <p class="bank-status" id="bank-status" aria-live="polite"></p>
@@ -62,9 +63,13 @@
             <div id="intro-stack" class="intro-stack"></div>
             <div class="scanline"></div>
             <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+            <div class="readout r-tl">CAM-01 · <b class="blink">● REC</b></div>
+            <div class="readout r-tr">MUESTRA EN ANÁLISIS</div>
+            <div class="readout r-bl">ORIGEN: ???</div>
+            <svg class="crosshair" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="14"/><path d="M50 26v14M50 60v14M26 50h14M60 50h14"/></svg>
             <div id="intro-label" class="intro-label">¿REAL?</div>
           </div>
-          <p class="intro-caption">Fotografías reales y generadas por IA se alternan. ¿Cuál es cuál?</p>
+          <p class="intro-caption">// Fotografías reales e imágenes generadas por IA se alternan. ¿Cuál es cuál?</p>
         </div>
       </div>
       <footer class="home-footer">
@@ -124,6 +129,27 @@
             <span class="mode-name">Aprendizaje</span>
             <span class="mode-desc">Sin límite de tiempo · guía de observación y explicaciones detalladas · no afecta el ranking</span>
           </label>
+          <label class="mode-card mode-card-duel">
+            <input type="radio" name="mode" value="duel">
+            <span class="mode-ico" aria-hidden="true">⚔️</span>
+            <span class="mode-name">Duelo</span>
+            <span class="mode-desc">Dos jugadores, una pantalla: <kbd>A</kbd><kbd>S</kbd> contra <kbd>K</kbd><kbd>L</kbd>. Suma más el primero que acierta · no afecta el ranking</span>
+          </label>
+        </fieldset>
+        <fieldset id="duel-setup" class="duel-setup" hidden>
+          <legend>Jugadores del duelo</legend>
+          <div class="duel-setup-grid">
+            <label class="duel-name p1">
+              <span class="duel-name-k">Jugador 1 · <kbd>A</kbd> REAL · <kbd>S</kbd> IA</span>
+              <input id="duel-p1" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Nombre del jugador 1">
+            </label>
+            <span class="duel-vs" aria-hidden="true">VS</span>
+            <label class="duel-name p2">
+              <span class="duel-name-k">Jugador 2 · <kbd>K</kbd> REAL · <kbd>L</kbd> IA</span>
+              <input id="duel-p2" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Nombre del jugador 2">
+            </label>
+          </div>
+          <p id="duel-error" class="field-error" role="alert"></p>
         </fieldset>
         <fieldset class="difficulty">
           <legend>Dificultad</legend>
@@ -162,6 +188,7 @@
       <div class="play-area">
         <figure id="stage" class="stage">
           <img id="q-image" alt="" draggable="false">
+          <div class="scan-sweep" aria-hidden="true"></div>
           <div class="stage-loading"><span class="spinner"></span></div>
           <div id="image-error" class="image-error" hidden>
             <p>No se pudo cargar la imagen.</p>
@@ -187,6 +214,70 @@
       <div id="streak-banner" class="streak-banner" aria-live="polite"></div>
       <div id="retry-box" class="retry-box" hidden role="alert">
         <p id="retry-text"></p><button id="btn-retry" class="btn btn-primary" type="button">Reintentar</button>
+      </div>
+    </section>
+
+    <!-- ==================== DUELO ==================== -->
+    <section class="screen screen-duel" id="screen-duel" hidden aria-label="Duelo en curso">
+      <div class="duel-hud" role="group" aria-label="Marcador del duelo">
+        <div class="duel-player p1">
+          <span class="hud-k">Jugador 1 · A / S</span>
+          <strong id="duel-p1-name" class="duel-pname">—</strong>
+          <span id="duel-p1-score" class="duel-score" aria-live="polite">0</span>
+          <span id="duel-p1-lock" class="duel-lock">Pensando…</span>
+        </div>
+        <div class="duel-center">
+          <span class="hud-k">Evidencia <span id="duel-round">1/10</span> · <span id="duel-difficulty"></span></span>
+          <div id="duel-timer" class="hud-timer" role="timer" aria-label="Tiempo restante">
+            <svg viewBox="0 0 60 60" aria-hidden="true"><circle class="ring-bg" cx="30" cy="30" r="26"/><circle id="duel-timer-ring" class="ring" cx="30" cy="30" r="26"/></svg>
+            <span id="duel-timer-text">15</span>
+          </div>
+        </div>
+        <div class="duel-player p2">
+          <span class="hud-k">Jugador 2 · K / L</span>
+          <strong id="duel-p2-name" class="duel-pname">—</strong>
+          <span id="duel-p2-score" class="duel-score" aria-live="polite">0</span>
+          <span id="duel-p2-lock" class="duel-lock">Pensando…</span>
+        </div>
+      </div>
+
+      <figure id="duel-stage" class="stage duel-stage">
+        <img id="duel-image" alt="" draggable="false">
+        <div class="scan-sweep" aria-hidden="true"></div>
+        <div class="stage-loading"><span class="spinner"></span></div>
+        <figcaption id="duel-meta" class="q-meta"></figcaption>
+      </figure>
+
+      <div id="duel-pads" class="duel-pads">
+        <div id="duel-pad-1" class="duel-pad p1" role="group" aria-label="Botones del jugador 1">
+          <span id="duel-pad-1-name" class="duel-pad-name"></span>
+          <button type="button" class="answer-btn real" data-p="0" data-c="real" disabled><span aria-hidden="true">📷</span> REAL <kbd>A</kbd></button>
+          <button type="button" class="answer-btn ai" data-p="0" data-c="ai" disabled><span aria-hidden="true">🤖</span> IA <kbd>S</kbd></button>
+          <span class="duel-pad-done" aria-hidden="true">✔ Respuesta registrada</span>
+        </div>
+        <div id="duel-pad-2" class="duel-pad p2" role="group" aria-label="Botones del jugador 2">
+          <span id="duel-pad-2-name" class="duel-pad-name"></span>
+          <button type="button" class="answer-btn real" data-p="1" data-c="real" disabled><span aria-hidden="true">📷</span> REAL <kbd>K</kbd></button>
+          <button type="button" class="answer-btn ai" data-p="1" data-c="ai" disabled><span aria-hidden="true">🤖</span> IA <kbd>L</kbd></button>
+          <span class="duel-pad-done" aria-hidden="true">✔ Respuesta registrada</span>
+        </div>
+      </div>
+
+      <div id="duel-reveal" class="duel-reveal" hidden aria-live="polite">
+        <div id="duel-reveal-body"></div>
+        <div class="row-actions center"><button id="btn-duel-next" class="btn btn-primary btn-xl" type="button">SIGUIENTE ›</button></div>
+      </div>
+      <div class="row-actions center"><button id="btn-duel-quit" class="btn btn-ghost btn-sm" type="button">✕ Terminar duelo</button></div>
+    </section>
+
+    <!-- ==================== RESULTADO DEL DUELO ==================== -->
+    <section class="screen screen-duel-results" id="screen-duel-results" hidden aria-labelledby="duel-results-title">
+      <h2 id="duel-results-title" class="sr-only">Resultado del duelo</h2>
+      <div id="duel-results-body" class="results-body"></div>
+      <div class="row-actions center wrap">
+        <button id="btn-duel-rematch" class="btn btn-primary" type="button">⚔️ REVANCHA</button>
+        <button id="btn-duel-modes" class="btn btn-ghost" type="button">Cambiar modo</button>
+        <button class="btn btn-ghost" type="button" data-go="home">⌂ VOLVER AL INICIO</button>
       </div>
     </section>
 
@@ -268,6 +359,7 @@
             <li><strong>🎯 Clásico:</strong> 10 imágenes (mitad reales, mitad IA), 15 s cada una.</li>
             <li><strong>⏱️ Contrarreloj:</strong> 60 s para responder tantas imágenes como puedas.</li>
             <li><strong>🎓 Aprendizaje:</strong> sin reloj, con guía de observación. No suma al ranking.</li>
+            <li><strong>⚔️ Duelo:</strong> dos jugadores en la misma pantalla. El 1 responde con <kbd>A</kbd> (real) / <kbd>S</kbd> (IA) y el 2 con <kbd>K</kbd> / <kbd>L</kbd>. Acierto +100, primero en acertar +50, error −50 (el puntaje no baja de 0).</li>
           </ul>
           <h3>Dificultad</h3>
           <ul class="clean">
@@ -299,6 +391,16 @@
       <div class="row-actions center"><button class="btn btn-ghost" type="button" data-go="home">⌂ Inicio</button><button class="btn btn-primary" type="button" data-go="play">▶ Jugar</button></div>
     </section>
 
+    <!-- ==================== LOGROS ==================== -->
+    <section class="screen screen-achievements" id="screen-achievements" hidden aria-labelledby="achievements-title">
+      <div class="section-head">
+        <h2 id="achievements-title">🏅 Mis logros</h2>
+        <p class="muted">Insignias que se ganan jugando. Se guardan en este dispositivo con tu nombre y no cambian el puntaje del ranking.</p>
+      </div>
+      <div id="achievements-body"></div>
+      <div class="row-actions center"><button class="btn btn-ghost" type="button" data-go="home">⌂ Inicio</button><button class="btn btn-primary" type="button" data-go="play">▶ Jugar</button></div>
+    </section>
+
     <!-- ==================== CRÉDITOS ==================== -->
     <section class="screen screen-credits" id="screen-credits" hidden aria-labelledby="credits-title">
       <div class="section-head">
@@ -311,7 +413,7 @@
   </main>
 
   <footer class="site-footer" role="contentinfo">
-    © 2026 <span class="brand-mark">ArceTech</span><sup>®</sup> · Todos los derechos reservados · REAL OR AI · <span class="ies-foot">IES N° 10 Jujuy</span>
+    Proyecto para el <span class="ies-foot">IES N° 10</span> · Desarrollado por <strong>Damian Tejerina</strong> y <span class="brand-mark">ArceTech</span><sup>®</sup> · © 2026
   </footer>
 
   <!-- Devolución educativa (diálogo) -->
