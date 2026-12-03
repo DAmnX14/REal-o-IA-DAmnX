@@ -209,6 +209,7 @@ function selectedCount() {
 /** Dibuja las opciones de cantidad según las imágenes disponibles en el banco. */
 function renderCountOptions(available) {
   const box = $('#count-options');
+  if (!box) return; // página desactualizada en caché: no romper la pantalla de modos
   const opts = countOptions(available);
   const current = normalizeCount($('input[name="count"]:checked')?.value ?? storage.prefs().count);
   const pick = opts.includes(current) ? current : opts.includes(RULES.CLASSIC_QUESTIONS) ? RULES.CLASSIC_QUESTIONS : opts[opts.length - 1];
@@ -225,16 +226,19 @@ function renderCountOptions(available) {
 function syncCountSetup() {
   const mode = $('input[name="mode"]:checked')?.value || 'classic';
   const count = selectedCount();
-  $('#count-setup').hidden = mode === 'timeattack';
+  const setup = $('#count-setup');
+  if (setup) setup.hidden = mode === 'timeattack';
   $$('[data-rule="n"]').forEach((n) => { n.textContent = count; });
-  $('#classic-ranked').textContent = isRankedGame('classic', count) ? 'suma al ranking' : 'práctica (no suma al ranking)';
+  const ranked = $('#classic-ranked');
+  if (ranked) ranked.textContent = isRankedGame('classic', count) ? 'suma al ranking' : 'práctica (no suma al ranking)';
   let note = '';
   if (mode === 'classic') {
     note = isRankedGame(mode, count)
       ? `Las partidas de ${RULES.CLASSIC_QUESTIONS} imágenes suman al ranking.`
       : `Partida de práctica: al ranking solo suman las de ${RULES.CLASSIC_QUESTIONS} imágenes.`;
   }
-  $('#count-note').textContent = note;
+  const noteEl = $('#count-note');
+  if (noteEl) noteEl.textContent = note;
 }
 
 /** Valida los dos nombres del duelo y lo arranca. */

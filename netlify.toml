@@ -1,6 +1,6 @@
 [build]
   publish = "."
-  command = "node scripts/build-config.mjs && node scripts/verify-bank.mjs"
+  command = "node scripts/build-config.mjs && node scripts/verify-bank.mjs && node scripts/stamp-version.mjs"
 
 [[headers]]
   for = "/*"
