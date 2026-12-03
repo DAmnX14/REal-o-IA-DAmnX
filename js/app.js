@@ -9,7 +9,7 @@ import { loadStats } from './statistics.js';
 import { sound } from './sound.js';
 import { music } from './music.js';
 import { storage } from './storage.js';
-import { RULES } from './scoring.js';
+import { RULES, countOptions, normalizeCount, isRankedGame } from './scoring.js';
 import { recordGame, loadProgress, unlockedBlockHtml, achievementsScreenHtml } from './achievements.js';
 import { DuelController } from './duel.js';
 import { attachLoupe } from './loupe.js';
@@ -173,6 +173,7 @@ function bindModeScreen() {
   if (diff) diff.checked = true;
   $$('input[name="difficulty"]').forEach((r) => r.addEventListener('change', () => storage.setPref('difficulty', r.value)));
   $('#btn-change-name').addEventListener('click', () => show('name'));
+  renderCountOptions();
   // Duelo: se piden los dos nombres (el jugador 1 arranca con el nombre actual)
   const syncDuelSetup = () => {
     const isDuel = $('input[name="mode"]:checked')?.value === 'duel';
@@ -181,22 +182,63 @@ function bindModeScreen() {
   };
   $$('input[name="mode"]').forEach((r) => r.addEventListener('change', () => {
     syncDuelSetup();
+    syncCountSetup();
     if (r.value === 'duel' && r.checked) setTimeout(() => ($('#duel-p1').value ? $('#duel-p2') : $('#duel-p1')).focus(), 50);
   }));
   syncDuelSetup();
+  syncCountSetup();
   $('#mode-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const mode = $('input[name="mode"]:checked')?.value || 'classic';
     const difficulty = $('input[name="difficulty"]:checked')?.value || 'mixed';
-    if (mode === 'duel') return startDuel(difficulty);
-    await startGame({ mode, difficulty });
+    const count = selectedCount();
+    if (mode === 'duel') return startDuel(difficulty, count);
+    await startGame({ mode, difficulty, count });
   });
   $('#btn-duel-rematch').addEventListener('click', () => runDuel(() => duel.rematch()));
   $('#btn-duel-modes').addEventListener('click', () => goToModes(false));
 }
 
+/* -------------------- Cantidad de imágenes (5, 10, 15, 20…) -------------------- */
+
+/** Cantidad elegida en la pantalla de modos. */
+function selectedCount() {
+  return normalizeCount($('input[name="count"]:checked')?.value);
+}
+
+/** Dibuja las opciones de cantidad según las imágenes disponibles en el banco. */
+function renderCountOptions(available) {
+  const box = $('#count-options');
+  const opts = countOptions(available);
+  const current = normalizeCount($('input[name="count"]:checked')?.value ?? storage.prefs().count);
+  const pick = opts.includes(current) ? current : opts.includes(RULES.CLASSIC_QUESTIONS) ? RULES.CLASSIC_QUESTIONS : opts[opts.length - 1];
+  box.replaceChildren(...opts.map((n) => {
+    const input = el('input', { type: 'radio', name: 'count', value: String(n) });
+    input.checked = n === pick;
+    input.addEventListener('change', () => { storage.setPref('count', n); syncCountSetup(); });
+    return el('label', {}, input, el('span', {}, String(n)));
+  }));
+  syncCountSetup();
+}
+
+/** Muestra u oculta el selector (contrarreloj va por tiempo) y explica si la partida suma al ranking. */
+function syncCountSetup() {
+  const mode = $('input[name="mode"]:checked')?.value || 'classic';
+  const count = selectedCount();
+  $('#count-setup').hidden = mode === 'timeattack';
+  $$('[data-rule="n"]').forEach((n) => { n.textContent = count; });
+  $('#classic-ranked').textContent = isRankedGame('classic', count) ? 'suma al ranking' : 'práctica (no suma al ranking)';
+  let note = '';
+  if (mode === 'classic') {
+    note = isRankedGame(mode, count)
+      ? `Las partidas de ${RULES.CLASSIC_QUESTIONS} imágenes suman al ranking.`
+      : `Partida de práctica: al ranking solo suman las de ${RULES.CLASSIC_QUESTIONS} imágenes.`;
+  }
+  $('#count-note').textContent = note;
+}
+
 /** Valida los dos nombres del duelo y lo arranca. */
-function startDuel(difficulty) {
+function startDuel(difficulty, count) {
   const err = $('#duel-error');
   const inputs = [$('#duel-p1'), $('#duel-p2')];
   const checks = inputs.map((i) => validateName(i.value));
@@ -215,7 +257,7 @@ function startDuel(difficulty) {
   }
   err.textContent = '';
   const names = checks.map((c) => c.value);
-  return runDuel(() => duel.start({ names, difficulty }));
+  return runDuel(() => duel.start({ names, difficulty, count }));
 }
 
 async function runDuel(fn) {
@@ -233,7 +275,7 @@ async function runDuel(fn) {
   }
 }
 
-async function startGame({ mode, difficulty }) {
+async function startGame({ mode, difficulty, count }) {
   const btn = $('#btn-start');
   btn.disabled = true;
   btn.classList.add('loading');
@@ -245,7 +287,7 @@ async function startGame({ mode, difficulty }) {
       app.controller = new GameController({
         backend, show: (s) => show(s, { push: s !== 'game' }), toast,
         onFinish: (summary, ctx) => {
-          app.lastGame = { mode: ctx.mode, difficulty: ctx.difficulty };
+          app.lastGame = { mode: ctx.mode, difficulty: ctx.difficulty, count: ctx.count };
           const unlocked = recordGame(storage, summary, ctx);
           ctx.achievementsHtml = unlockedBlockHtml(unlocked, loadProgress(storage, ctx.name));
           renderResults(summary, ctx);
@@ -254,8 +296,8 @@ async function startGame({ mode, difficulty }) {
         },
       });
     }
-    app.lastGame = { mode, difficulty };
-    await app.controller.start({ name: app.player, mode, difficulty });
+    app.lastGame = { mode, difficulty, count };
+    await app.controller.start({ name: app.player, mode, difficulty, count });
     history.pushState({ screen: 'game' }, '', '#/jugar');
   } catch (err) {
     toast(err.message || 'No se pudo iniciar la partida.', 'error');
@@ -406,6 +448,7 @@ async function init() {
     if (unreachable) toast('El servidor del juego no responde. Podés jugar igual: el ranking se guarda en este dispositivo.', 'info');
     const r = backend.report;
     $('#bank-status').textContent = `${r.valid} imágenes verificadas (${r.real} reales · ${r.ai} IA)`;
+    renderCountOptions(r.valid);
     if (!r.playable) {
       $('#btn-play').disabled = true;
       toast('El banco de imágenes no está completo: el juego queda deshabilitado.', 'error');

@@ -13,13 +13,13 @@
  *    dispositivo, que la interfaz identifica claramente como tal.
  *
  * Interfaz común (todas async):
- *   init() · startGame({name, mode, difficulty}) · nextQuestion(gameId)
+ *   init() · startGame({name, mode, difficulty, count}) · nextQuestion(gameId)
  *   submitAnswer(gameId, questionId, choice, clientElapsedMs) · finishGame(gameId)
  *   getRanking({mode, search, page, pageSize}) · getStats() · getCredits()
  */
 import { CONFIG } from './config.js';
 import { storage } from './storage.js';
-import { RULES, scoreAnswer, summarize, compareRanking } from './scoring.js';
+import { RULES, scoreAnswer, summarize, compareRanking, normalizeCount, isRankedGame } from './scoring.js';
 import { selectQuestions, timeAttackSequence } from './selection.js';
 import { resolveImageUrl, uuid, validateName, SITE_ROOT } from './utils.js';
 
@@ -110,18 +110,20 @@ class LocalBackend {
 
   async _bank() { return (await loadLocalBank()).questions.filter((q) => q.active); }
 
-  async startGame({ name, mode, difficulty }) {
+  async startGame({ name, mode, difficulty, count }) {
     const v = validateName(name);
     if (!v.ok) throw new GameError(v.error);
     if (!['classic', 'timeattack', 'learning'].includes(mode)) throw new GameError('Modo de juego inválido.');
     const bank = await this._bank();
     const recent = storage.recentQuestions();
+    const n = normalizeCount(count, mode === 'learning' ? RULES.LEARNING_QUESTIONS : RULES.CLASSIC_QUESTIONS);
     const list = mode === 'timeattack'
       ? timeAttackSequence(bank, { difficulty, recent })
-      : selectQuestions(bank, { count: mode === 'learning' ? RULES.LEARNING_QUESTIONS : RULES.CLASSIC_QUESTIONS, difficulty, recent });
+      : selectQuestions(bank, { count: n, difficulty, recent });
     if (list.length < 2) throw new GameError('No hay suficientes imágenes disponibles para jugar.');
     const game = {
       id: uuid(), name: v.value, mode, difficulty, startedAt: Date.now(), finishedAt: null,
+      ranked: isRankedGame(mode, n),
       questions: list, position: 0, pending: null, answers: [], streak: 0, bestStreak: 0, score: 0, finished: false,
     };
     this.games.set(game.id, game);
@@ -200,25 +202,28 @@ class LocalBackend {
     const result = {
       id: g.id, name: g.name, mode: g.mode, difficulty: g.difficulty, score: s.score, correct: s.correct,
       wrong: s.wrong, unanswered: s.unanswered, total: s.total, accuracy: s.accuracy, avgMs: s.avgMs,
-      bestStreak: s.bestStreak, durationMs: s.durationMs, date: now,
+      bestStreak: s.bestStreak, durationMs: s.durationMs, date: now, ranked: g.ranked,
     };
     let rank = null;
     if (g.mode !== 'learning') {
       const results = storage.read('localResults', []);
       results.push(result);
       storage.write('localResults', results.slice(-500));
-      const board = this._board(g.mode);
-      rank = board.findIndex((r) => r.id === g.id) + 1 || null;
+      if (g.ranked) {
+        const board = this._board(g.mode);
+        rank = board.findIndex((r) => r.id === g.id) + 1 || null;
+      }
     } else {
       const learning = storage.read('localLearning', 0);
       storage.write('localLearning', learning + 1);
     }
-    return { ...s, rank, ranked: g.mode !== 'learning', scope: 'local', name: g.name, mode: g.mode };
+    return { ...s, rank, ranked: g.ranked, scope: 'local', name: g.name, mode: g.mode };
   }
 
-  /** Mejor partida por jugador (nombre) y modo, ordenada con desempates oficiales. */
+  /** Mejor partida por jugador (nombre) y modo, ordenada con desempates oficiales.
+   *  Las partidas clásicas con una cantidad de imágenes distinta de la estándar no compiten. */
   _board(mode) {
-    const results = storage.read('localResults', []).filter((r) => r.mode === mode);
+    const results = storage.read('localResults', []).filter((r) => r.mode === mode && r.ranked !== false);
     const best = new Map();
     for (const r of results) {
       const key = r.name.toLowerCase();
@@ -348,7 +353,13 @@ export function getSupabaseClient() {
 }
 
 class SupabaseBackend {
-  constructor() { this.kind = 'online'; }
+  constructor() {
+    this.kind = 'online';
+    this.local = null; // respaldo local para partidas que el servidor todavía no admite (ver startGame)
+  }
+
+  /** Si la partida se juega en el respaldo local, lo devuelve. */
+  _localFor(gameId) { return this.local?.games.has(gameId) ? this.local : null; }
 
   async init() {
     this.sb = await getSupabaseClient();
@@ -367,10 +378,25 @@ class SupabaseBackend {
     return data;
   }
 
-  async startGame({ name, mode, difficulty }) {
+  async startGame({ name, mode, difficulty, count }) {
     const v = validateName(name);
     if (!v.ok) throw new GameError(v.error);
-    const r = await this._rpc('start_game', { p_device: storage.deviceId(), p_name: v.value, p_mode: mode, p_difficulty: difficulty });
+    const params = { p_device: storage.deviceId(), p_name: v.value, p_mode: mode, p_difficulty: difficulty };
+    const standard = mode === 'learning' ? RULES.LEARNING_QUESTIONS : RULES.CLASSIC_QUESTIONS;
+    const n = normalizeCount(count, standard);
+    // La cantidad solo se envía si no es la estándar: así el juego sigue funcionando con una base
+    // de datos que todavía no tiene el parámetro p_count (supabase/schema.sql sin actualizar).
+    if (mode !== 'timeattack' && n !== standard) params.p_count = n;
+    let r;
+    try {
+      r = await this._rpc('start_game', params);
+    } catch (e) {
+      if (!params.p_count || !/could not find the function|p_count/i.test(e.message)) throw e;
+      // Base de datos sin actualizar: esta partida (que no suma al ranking) se juega en modo local.
+      console.warn('[REAL OR AI] El servidor no admite elegir la cantidad de imágenes; la partida se juega en modo local.', e);
+      if (!this.local) this.local = new LocalBackend();
+      return this.local.startGame({ name, mode, difficulty, count: n });
+    }
     return {
       gameId: r.game_id, mode: r.mode, difficulty: r.difficulty, total: r.total,
       perQuestionMs: r.per_question_ms, gameTimeMs: r.game_time_ms,
@@ -379,6 +405,8 @@ class SupabaseBackend {
   }
 
   async nextQuestion(gameId) {
+    const local = this._localFor(gameId);
+    if (local) return local.nextQuestion(gameId);
     const r = await this._rpc('next_question', { p_game: gameId, p_device: storage.deviceId() });
     if (r.done) return { done: true, reason: r.reason };
     return {
@@ -389,6 +417,8 @@ class SupabaseBackend {
   }
 
   async submitAnswer(gameId, questionId, choice, clientElapsedMs) {
+    const local = this._localFor(gameId);
+    if (local) return local.submitAnswer(gameId, questionId, choice, clientElapsedMs);
     const r = await this._rpc('submit_answer', {
       p_game: gameId, p_device: storage.deviceId(), p_question: questionId, p_choice: choice,
       p_client_ms: Math.round(clientElapsedMs ?? 0),
@@ -403,6 +433,8 @@ class SupabaseBackend {
   }
 
   async finishGame(gameId) {
+    const local = this._localFor(gameId);
+    if (local) return local.finishGame(gameId);
     const r = await this._rpc('finish_game', { p_game: gameId, p_device: storage.deviceId() });
     return {
       score: r.score, correct: r.correct, wrong: r.wrong, unanswered: r.unanswered, total: r.total,

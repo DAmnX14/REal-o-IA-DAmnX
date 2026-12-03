@@ -55,13 +55,13 @@ export class DuelController {
 
   /* -------------------- Inicio -------------------- */
 
-  async start({ names, difficulty }) {
+  async start({ names, difficulty, count = DUEL_RULES.QUESTIONS }) {
     this.stop();
     const { questions } = await loadLocalBank();
     const bank = questions.filter((q) => q.active);
-    const list = selectQuestions(bank, { count: DUEL_RULES.QUESTIONS, difficulty, recent: storage.recentQuestions() });
+    const list = selectQuestions(bank, { count, difficulty, recent: storage.recentQuestions() });
     if (list.length < 2) throw new Error('No hay suficientes imágenes disponibles para el duelo.');
-    this.last = { names, difficulty };
+    this.last = { names, difficulty, count };
     this.state = { names, difficulty, list, index: -1, scores: [0, 0], rounds: [], answers: [null, null], phase: 'loading', t0: 0 };
     names.forEach((n, i) => {
       $(`#duel-p${i + 1}-name`).textContent = n;

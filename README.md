@@ -33,6 +33,7 @@ el juego explica la clasificación verdadera, el contexto y la procedencia docum
 | Inicio | Logo, eslogan, animación de imágenes reales e IA alternándose (sin revelar cuál es cuál), botones Jugar ahora / Ranking global / Cómo jugar / Estadísticas, acceso a administración. |
 | Jugador | Nombre o apodo obligatorio (3–20 caracteres, solo letras, números, espacio, `.`, `_`, `-`), validado en el navegador **y** en el servidor. Se recuerda el último nombre. Sin correo ni contraseña. Bienvenida personalizada. |
 | Modo clásico | 10 imágenes (5 reales + 5 IA), 15 s por imagen, bonus por rapidez y rachas, suma al ranking global. |
+| Cantidad de imágenes | En Clásico, Aprendizaje y Duelo se elige cuántas imágenes jugar: **5, 10, 15, 20… hasta 50** (según las imágenes disponibles en el banco), siempre mitad reales y mitad IA. Se recuerda la última elección. Para que el ranking sea justo, **solo suman las partidas clásicas de 10 imágenes**; las demás cantidades son de práctica. Contrarreloj no lo usa (va por tiempo). |
 | Modo contrarreloj | 60 s para responder todas las imágenes posibles; ranking propio. |
 | Modo aprendizaje | Sin reloj, guía de observación y explicaciones ampliadas. No afecta el ranking. |
 | Dificultad | Mixta, Fácil, Intermedio o Difícil. |
@@ -40,7 +41,7 @@ el juego explica la clasificación verdadera, el contexto y la procedencia docum
 | Devolución | En los modos Clásico y Contrarreloj, explicación mínima (resultado, sello REAL/IA, la pista clave y los puntos) que **pasa sola a la siguiente imagen a los 5 segundos** (botón SIGUIENTE para adelantar). En el modo Aprendizaje, explicación completa sin avance automático. Pantalla compacta y animada (ícono que se dibuja, sello REAL / IA, puntos ganados) con la explicación principal a la vista y el resto en pestañas: qué observar, consejos, contexto y procedencia. Incluye CORRECTO / INCORRECTO / TIEMPO AGOTADO, clasificación verdadera, explicación específica de esa imagen, contexto, características a observar, consejos, autor, fuente, licencia y herramienta de IA. Botón CONTINUAR. |
 | Resultados | Puntaje, correctas, incorrectas, sin responder, % de aciertos, tiempo promedio, mejor racha, duración, calificación, posición en el ranking, revisión de todas las imágenes. Volver a jugar / Ver ranking / Volver al inicio. Celebración con confeti. |
 | Ranking | Global (Supabase), por modo, mejor partida de cada jugador, orden por puntaje → % aciertos → menor tiempo promedio, oro/plata/bronce, buscador, paginación y actualización automática cada 20 s. |
-| Duelo cara a cara | Dos jugadores en la misma pantalla con las mismas 10 imágenes: el 1 responde con A (real) / S (IA) y el 2 con K / L, o con sus botones en pantallas táctiles. La elección queda oculta hasta la revelación. Acierto +100, primero en acertar +50, error −50 (sin bajar de 0). Funciona sin servidor y no afecta el ranking. |
+| Duelo cara a cara | Dos jugadores en la misma pantalla con las mismas imágenes (10 por defecto, o la cantidad elegida): el 1 responde con A (real) / S (IA) y el 2 con K / L, o con sus botones en pantallas táctiles. La elección queda oculta hasta la revelación. Acierto +100, primero en acertar +50, error −50 (sin bajar de 0). Funciona sin servidor y no afecta el ranking. |
 | Lupa forense | Con mouse, al pasar sobre la imagen aparece una lupa que amplía la zona 2,6× para revisar manos, texto y texturas. |
 | Logros | 13 insignias (primera partida, rachas de 5 y 10, partida perfecta, rapidez, 1500 puntos, nivel difícil, contrarreloj, aprendizaje, cazador de IA, defensor de lo real, las 10 categorías y 10 partidas). Se muestran al desbloquearse en los resultados y en la pantalla **Mis logros** (`#/logros`), con barras de progreso para las acumulativas. Se guardan en el dispositivo por nombre de jugador (útil en computadoras compartidas) y no afectan el ranking. |
 | Estadísticas | Partidas, jugadores, puntaje promedio, % de aciertos (general, IA y reales), distribución de respuestas (gráfico circular), aciertos por categoría (barras), evolución diaria (línea), preguntas con más errores e imágenes que más confunden. Gráficos interactivos con tooltip y tabla accesible. |
@@ -192,6 +193,12 @@ Además crea las funciones RPC del juego (`start_game`, `next_question`, `submit
 `finish_game`, `get_ranking`, `get_public_stats`, `get_credits`, `get_bank_info`, `admin_stats`),
 las políticas RLS y el bucket de Storage `question-images`.
 
+> **Actualizar una base existente:** el script es idempotente. Si ya lo habías ejecutado, volvé a
+> ejecutarlo completo para sumar las novedades (por ejemplo, elegir la cantidad de imágenes:
+> `start_game` acepta `p_count` y la tabla `games` suma la columna `ranked`). Mientras no lo
+> actualices, el juego sigue funcionando: las partidas de 10 imágenes van al servidor y las de otra
+> cantidad se juegan en modo local en ese dispositivo.
+
 ### 3. Cargar las 50 imágenes iniciales
 En el SQL Editor ejecutá `supabase/seed.sql` (si modificás `data/questions.json`, regeneralo con
 `node scripts/build-seed.mjs`). Las imágenes iniciales se sirven desde el propio sitio
@@ -327,7 +334,7 @@ identificación de jugadores es anónima (sin cuentas), por lo que nadie es «du
 |---|---|
 | `node scripts/verify-bank.mjs` | Integridad del banco de 50 imágenes (archivos, formato, resolución, clasificación, procedencia, cantidades). |
 | `node --test tests/unit.test.mjs` | Puntuación, bonus, rachas, calificaciones, desempates, selección aleatoria (sin repetidas, 5/5, alternancia, variedad), validación de nombres, coincidencia de reglas cliente/servidor, reloj con tiempo de carga y logros. |
-| `psql -f tests/sql/test_rpc.sql` | Funciones del servidor en PostgreSQL: partida perfecta (1650), errores, tiempo agotado, tiempos manipulados, respuesta doble, dispositivo ajeno, contrarreloj, detección de bots, ranking (orden, búsqueda, paginación), estadísticas y permisos `anon`/admin. Requiere `tests/sql/supabase_stubs.sql` + `supabase/schema.sql`. |
+| `psql -f tests/sql/test_rpc.sql` | Funciones del servidor en PostgreSQL: partida perfecta (1650), errores, tiempo agotado, tiempos manipulados, respuesta doble, dispositivo ajeno, contrarreloj, detección de bots, ranking (orden, búsqueda, paginación), cantidad de imágenes elegida (partidas de práctica fuera del ranking), estadísticas y permisos `anon`/admin. Requiere `tests/sql/supabase_stubs.sql` + `supabase/schema.sql`. |
 | `node tests/e2e.mjs` | Navegador real (Playwright), escritorio y celular: nombre, partida clásica completa con aciertos, error, tiempo agotado y doble clic, puntaje esperado, devolución, resultados, ranking, búsqueda, persistencia, aprendizaje, contrarreloj de 60 s, estadísticas, créditos, panel y ausencia de errores JS. |
 | `node tests/e2e-admin.mjs` | Panel de administración en línea: login (contraseña errónea y correcta), filtros, activar/desactivar, editar, crear con subida de archivo a Storage, eliminar, suspender jugador, marcar partida como fraude, estadísticas y cierre de sesión, todo a través de las políticas RLS reales. |
 | `tests/online/harness.mjs` + `node tests/e2e.mjs` | La misma prueba E2E en **modo en línea** contra PostgreSQL + PostgREST locales (la misma API que usa Supabase), incluyendo ranking compartido entre dos «dispositivos». Ver `tests/README.md`. |

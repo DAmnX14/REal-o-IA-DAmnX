@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RULES, scoreAnswer, summarize, rating, compareRanking } from '../js/scoring.js';
+import { RULES, scoreAnswer, summarize, rating, compareRanking, countOptions, normalizeCount, isRankedGame } from '../js/scoring.js';
 import { selectQuestions, timeAttackSequence } from '../js/selection.js';
 import { validateName, escapeHtml } from '../js/utils.js';
 import { Countdown } from '../js/timer.js';
@@ -120,6 +120,8 @@ test('reglas coinciden con el SQL del servidor', () => {
   assert.equal(rule('streak5'), RULES.STREAK_BONUSES[5]);
   assert.equal(rule('timeattack_ms'), RULES.TIMEATTACK_MS);
   assert.equal(rule('classic_questions'), RULES.CLASSIC_QUESTIONS);
+  assert.equal(rule('count_step'), RULES.COUNT_STEP);
+  assert.equal(rule('count_max'), RULES.COUNT_MAX);
 });
 
 test('reloj: descuenta el tiempo de carga ya transcurrido', () => {
@@ -233,4 +235,33 @@ test('duelo: ganador, desempates y empate', () => {
   assert.equal(duelSummary(['Ana', 'Beto'], same, [100, 100]).winner, null);
   // nadie respondió nada: empate (sin NaN)
   assert.equal(duelSummary(['Ana', 'Beto'], [round({ correct: null, ms: null }, { correct: null, ms: null })], [0, 0]).winner, null);
+});
+
+test('cantidad de imágenes: opciones de 5 en 5 según el banco', () => {
+  assert.deepEqual(countOptions(50), [5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
+  assert.deepEqual(countOptions(23), [5, 10, 15, 20], 'no ofrece más imágenes de las que hay');
+  assert.deepEqual(countOptions(500), countOptions(50), 'tope de 50');
+  assert.deepEqual(countOptions(3), [5], 'siempre hay al menos una opción');
+  assert.equal(normalizeCount('15'), 15);
+  assert.equal(normalizeCount(7), RULES.CLASSIC_QUESTIONS, 'no múltiplo de 5 → estándar');
+  assert.equal(normalizeCount(55), RULES.CLASSIC_QUESTIONS);
+  assert.equal(normalizeCount(undefined), RULES.CLASSIC_QUESTIONS);
+});
+
+test('cantidad de imágenes: solo el clásico de 10 compite en el ranking', () => {
+  assert.equal(isRankedGame('classic', 10), true);
+  assert.equal(isRankedGame('classic', 5), false);
+  assert.equal(isRankedGame('classic', 20), false);
+  assert.equal(isRankedGame('timeattack', 10), true);
+  assert.equal(isRankedGame('learning', 10), false);
+});
+
+test('selección con cantidades elegidas: equilibrada y sin repetir', () => {
+  for (const count of [5, 15, 20, 50]) {
+    const list = selectQuestions(bank, { count, difficulty: 'mixed' });
+    assert.equal(list.length, count, `cantidad ${count}`);
+    assert.equal(new Set(list.map((q) => q.id)).size, count, 'sin repetir');
+    const ai = list.filter((q) => q.is_ai).length;
+    assert.ok(Math.abs(ai - (count - ai)) <= 1, `mitad y mitad con ${count}: ${ai} IA`);
+  }
 });

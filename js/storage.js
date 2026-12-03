@@ -30,7 +30,7 @@ export const storage = {
   lastName() { return read('lastName', ''); },
   setLastName(name) { write('lastName', name); },
 
-  prefs() { return { sound: true, difficulty: 'mixed', ...read('prefs', {}) }; },
+  prefs() { return { sound: true, difficulty: 'mixed', count: 10, ...read('prefs', {}) }; },
   setPref(key, value) { write('prefs', { ...this.prefs(), [key]: value }); },
 
   /** IDs de imágenes vistas recientemente (para no repetir la misma secuencia entre partidas). */

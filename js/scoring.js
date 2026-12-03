@@ -11,9 +11,37 @@ export const RULES = Object.freeze({
   SPEED_THRESHOLD_MS: 5000,    // >10 s restantes  ⇔  respondida en menos de 5 s
   STREAK_BONUSES: Object.freeze({ 3: 50, 5: 100 }), // al alcanzar 3 y 5 aciertos seguidos
   TIMEATTACK_MS: 60000,        // 60 s de juego en contrarreloj
-  CLASSIC_QUESTIONS: 10,
+  CLASSIC_QUESTIONS: 10,       // cantidad estándar: solo estas partidas clásicas suman al ranking
   LEARNING_QUESTIONS: 10,
+  COUNT_STEP: 5,               // opciones de cantidad de imágenes: 5, 10, 15, 20…
+  COUNT_MAX: 50,
 });
+
+/**
+ * Opciones de cantidad de imágenes que puede elegir el jugador (múltiplos de 5),
+ * limitadas por las imágenes disponibles en el banco.
+ * @param {number} [available]  imágenes activas del banco
+ * @returns {number[]}
+ */
+export function countOptions(available = RULES.COUNT_MAX) {
+  const max = Math.min(RULES.COUNT_MAX, Math.floor((Number(available) || 0) / RULES.COUNT_STEP) * RULES.COUNT_STEP);
+  const out = [];
+  for (let n = RULES.COUNT_STEP; n <= max; n += RULES.COUNT_STEP) out.push(n);
+  return out.length ? out : [RULES.COUNT_STEP];
+}
+
+/** Normaliza la cantidad pedida: múltiplo de 5 entre 5 y 50 (si no, la estándar de 10). */
+export function normalizeCount(count, fallback = RULES.CLASSIC_QUESTIONS) {
+  const n = Number(count);
+  if (!Number.isInteger(n) || n < RULES.COUNT_STEP || n > RULES.COUNT_MAX || n % RULES.COUNT_STEP) return fallback;
+  return n;
+}
+
+/** ¿La partida suma al ranking? Contrarreloj siempre; clásico solo con la cantidad estándar. */
+export function isRankedGame(mode, count) {
+  if (mode === 'timeattack') return true;
+  return mode === 'classic' && count === RULES.CLASSIC_QUESTIONS;
+}
 
 /**
  * Calcula los puntos de una respuesta.

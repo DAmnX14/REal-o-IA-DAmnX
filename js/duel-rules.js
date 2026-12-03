@@ -13,7 +13,7 @@
  */
 
 export const DUEL_RULES = Object.freeze({
-  QUESTIONS: 10,
+  QUESTIONS: 10,      // cantidad por defecto (el jugador puede elegir 5, 10, 15…)
   TIME_MS: 15000,
   CORRECT: 100,
   FIRST_BONUS: 50,

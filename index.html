@@ -115,7 +115,7 @@
             <input type="radio" name="mode" value="classic" checked>
             <span class="mode-ico" aria-hidden="true">🎯</span>
             <span class="mode-name">Clásico</span>
-            <span class="mode-desc"><b data-rule="n">10</b> imágenes · <b data-rule="time">15</b> s por imagen · bonus por rapidez y rachas · <strong>suma al ranking</strong></span>
+            <span class="mode-desc"><b data-rule="n">10</b> imágenes · <b data-rule="time">15</b> s por imagen · bonus por rapidez y rachas · <strong id="classic-ranked">suma al ranking</strong></span>
           </label>
           <label class="mode-card">
             <input type="radio" name="mode" value="timeattack">
@@ -150,6 +150,11 @@
             </label>
           </div>
           <p id="duel-error" class="field-error" role="alert"></p>
+        </fieldset>
+        <fieldset id="count-setup" class="difficulty count-setup">
+          <legend>Cantidad de imágenes</legend>
+          <div id="count-options" class="segmented count-options"></div>
+          <p id="count-note" class="help count-note" aria-live="polite"></p>
         </fieldset>
         <fieldset class="difficulty">
           <legend>Dificultad</legend>

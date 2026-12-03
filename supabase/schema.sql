@@ -76,6 +76,8 @@ create table if not exists public.games (
   flagged        boolean not null default false,       -- moderación: excluida del ranking
   flag_reason    text
 );
+-- Partidas de práctica (clásico con una cantidad de imágenes distinta de la estándar): no compiten en el ranking
+alter table public.games add column if not exists ranked boolean not null default true;
 create index if not exists games_rank_idx on public.games (mode, status, flagged, score desc);
 create index if not exists games_player_idx on public.games (player_id, started_at desc);
 
@@ -119,6 +121,8 @@ language sql immutable as $$
     when 'timeattack_ms' then 60000
     when 'classic_questions' then 10
     when 'learning_questions' then 10
+    when 'count_step' then 5            -- cantidades elegibles: 5, 10, 15… hasta count_max
+    when 'count_max' then 50
     when 'latency_grace_ms' then 1500   -- tolerancia de red
   end
 $$;
@@ -241,8 +245,10 @@ language sql stable security definer set search_path = public as $$
   from public.questions;
 $$;
 
--- Inicia una partida
-create or replace function public.start_game(p_device uuid, p_name text, p_mode text, p_difficulty text default 'mixed')
+-- Inicia una partida. p_count (opcional) = cantidad de imágenes: 5, 10, 15… (no aplica a contrarreloj).
+-- La versión anterior (sin p_count) se elimina para que la llamada no sea ambigua.
+drop function if exists public.start_game(uuid, text, text, text);
+create or replace function public.start_game(p_device uuid, p_name text, p_mode text, p_difficulty text default 'mixed', p_count int default null)
 returns jsonb language plpgsql volatile security definer set search_path = public as $$
 declare
   v_name text := public._valid_name(p_name);
@@ -250,10 +256,18 @@ declare
   v_ids text[];
   v_game uuid;
   v_recent_games int;
+  v_count int;
 begin
   if p_device is null then raise exception 'Dispositivo inválido.' using errcode = 'P0001'; end if;
   if p_mode not in ('classic','timeattack','learning') then raise exception 'Modo de juego inválido.' using errcode = 'P0001'; end if;
   if p_difficulty not in ('mixed','easy','medium','hard') then raise exception 'Dificultad inválida.' using errcode = 'P0001'; end if;
+  if p_count is not null and (p_count < public._rule('count_step') or p_count > public._rule('count_max')
+                              or p_count % public._rule('count_step') <> 0) then
+    raise exception 'Cantidad de imágenes inválida.' using errcode = 'P0001';
+  end if;
+  v_count := case p_mode when 'timeattack' then 1000
+                         when 'learning' then coalesce(p_count, public._rule('learning_questions'))
+                         else coalesce(p_count, public._rule('classic_questions')) end;
 
   insert into public.players (device_id, name) values (p_device, v_name)
     on conflict (device_id, name_key) do update set name = excluded.name
@@ -269,14 +283,14 @@ begin
   update public.games g set status = 'abandoned', finished_at = now()
     from public.players p where p.id = g.player_id and p.device_id = p_device and g.status = 'active';
 
-  v_ids := public._pick_questions(
-    p_difficulty,
-    case p_mode when 'timeattack' then 1000 when 'learning' then public._rule('learning_questions') else public._rule('classic_questions') end,
-    p_device);
+  v_ids := public._pick_questions(p_difficulty, v_count, p_device);
   if coalesce(array_length(v_ids, 1), 0) < 2 then raise exception 'No hay suficientes imágenes activas para jugar.' using errcode = 'P0001'; end if;
 
-  insert into public.games (player_id, mode, difficulty, question_ids)
-    values (v_player.id, p_mode, p_difficulty, v_ids) returning id into v_game;
+  -- Solo compiten las partidas clásicas con la cantidad estándar (y todas las de contrarreloj)
+  insert into public.games (player_id, mode, difficulty, question_ids, ranked)
+    values (v_player.id, p_mode, p_difficulty, v_ids,
+            p_mode = 'timeattack' or (p_mode = 'classic' and v_count = public._rule('classic_questions')))
+    returning id into v_game;
 
   return jsonb_build_object(
     'game_id', v_game, 'mode', p_mode, 'difficulty', p_difficulty,
@@ -430,7 +444,7 @@ begin
    where id = g.id returning * into g;
 
   select name into v_name from public.players where id = g.player_id;
-  if g.mode <> 'learning' and not g.flagged then
+  if g.mode <> 'learning' and g.ranked and not g.flagged then
     select r.rank_pos into v_rank from public._ranking_rows(g.mode) r where r.player_id = g.player_id;
   end if;
 
@@ -440,7 +454,7 @@ begin
     'avg_ms', case when g.answered_count > 0 then (g.answered_ms / g.answered_count) end,
     'best_streak', g.best_streak,
     'duration_ms', (extract(epoch from (g.finished_at - g.started_at)) * 1000)::bigint,
-    'ranked', g.mode <> 'learning', 'flagged', g.flagged, 'rank', v_rank);
+    'ranked', g.mode <> 'learning' and g.ranked, 'flagged', g.flagged, 'rank', v_rank);
 end $$;
 
 -- Filas de ranking: mejor partida por jugador (puntaje ↓, % aciertos ↓, tiempo promedio ↑)
@@ -454,7 +468,7 @@ language sql stable security definer set search_path = public as $$
       case when g.answered_count > 0 then g.answered_ms / g.answered_count else 999999 end as avg_ms,
       g.finished_at
     from public.games g join public.players p on p.id = g.player_id
-    where g.mode = p_mode and g.status = 'finished' and not g.flagged and not p.banned
+    where g.mode = p_mode and g.status = 'finished' and g.ranked and not g.flagged and not p.banned
     order by g.player_id, g.score desc,
       (case when (g.correct + g.wrong + g.unanswered) > 0 then g.correct::numeric / (g.correct + g.wrong + g.unanswered) else 0 end) desc,
       (case when g.answered_count > 0 then g.answered_ms / g.answered_count else 999999 end) asc,
@@ -566,7 +580,7 @@ revoke execute on function public._ranking_rows(text) from public, anon, authent
 revoke execute on function public._valid_name(text) from public, anon, authenticated;
 
 grant execute on function public.get_bank_info() to anon, authenticated;
-grant execute on function public.start_game(uuid, text, text, text) to anon, authenticated;
+grant execute on function public.start_game(uuid, text, text, text, int) to anon, authenticated;
 grant execute on function public.next_question(uuid, uuid) to anon, authenticated;
 grant execute on function public.submit_answer(uuid, uuid, text, text, int) to anon, authenticated;
 grant execute on function public.finish_game(uuid, uuid) to anon, authenticated;

@@ -64,9 +64,9 @@ export class GameController {
 
   /* -------------------- Inicio -------------------- */
 
-  async start({ name, mode, difficulty }) {
+  async start({ name, mode, difficulty, count }) {
     this._cleanup();
-    const info = await this.backend.startGame({ name, mode, difficulty });
+    const info = await this.backend.startGame({ name, mode, difficulty, count });
     // Precarga de la primera imagen ANTES de pedirla: el reloj del servidor arranca al entregarla,
     // así que la descarga no le resta tiempo al jugador. En contrarreloj el reloj de la partida
     // ya corre, por eso no se espera.
@@ -75,7 +75,7 @@ export class GameController {
       if (mode !== 'timeattack') await first;
     }
     this.state = {
-      ...info, name, phase: 'loading', score: 0, streak: 0, bestStreak: 0, answered: 0,
+      ...info, name, count, phase: 'loading', score: 0, streak: 0, bestStreak: 0, answered: 0,
       history: [], current: null, startedAt: Date.now(), busy: false, ended: false,
     };
     document.body.dataset.mode = mode;
@@ -446,7 +446,7 @@ export class GameController {
       summary = null;
     }
     sound.play('finish');
-    this.onFinish(summary, { mode: st.mode, difficulty: st.difficulty, name: st.name, history: st.history, reason });
+    this.onFinish(summary, { mode: st.mode, difficulty: st.difficulty, count: st.count, name: st.name, history: st.history, reason });
   }
 
   quit() {
@@ -522,7 +522,11 @@ export function renderResults(summary, ctx) {
   const rate = rating(summary.correct, summary.total || 10);
   const scopeTxt = summary.scope === 'global' ? 'ranking global' : 'ranking local de este dispositivo';
   let rankLine = '';
-  if (!summary.ranked) rankLine = '<p class="muted">El modo aprendizaje no suma al ranking competitivo.</p>';
+  if (!summary.ranked) {
+    rankLine = ctx.mode === 'learning'
+      ? '<p class="muted">El modo aprendizaje no suma al ranking competitivo.</p>'
+      : `<p class="muted">Las partidas de ${summary.total} imágenes son de práctica: al ranking solo suman las partidas clásicas de ${RULES.CLASSIC_QUESTIONS} imágenes.</p>`;
+  }
   else if (summary.flagged) rankLine = '<p class="warn-box">La partida quedó en revisión y no aparece en el ranking.</p>';
   else if (summary.rank) rankLine = `<p class="rank-line">Tu mejor resultado está en el puesto <strong>#${summary.rank}</strong> del ${scopeTxt} (${MODE_LABELS[ctx.mode]}).</p>`;
   const stats = [

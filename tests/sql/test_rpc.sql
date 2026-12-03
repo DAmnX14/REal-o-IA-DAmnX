@@ -185,6 +185,41 @@ begin
   raise notice 'OK 6 ranking (orden, búsqueda, paginación) y estadísticas';
 end $$;
 
+-- ---------- 6b. Cantidad de imágenes elegida por el jugador ----------
+do $$
+declare dev uuid := gen_random_uuid(); r jsonb; g uuid; q jsonb; v_ai boolean; i int; n_ai int := 0;
+begin
+  -- cantidades inválidas (deben ser múltiplos de 5 entre 5 y 50)
+  begin perform public.start_game(dev, 'Practica Uno', 'classic', 'mixed', 7); assert false, 'count 7'; exception when raise_exception then null; end;
+  begin perform public.start_game(dev, 'Practica Uno', 'classic', 'mixed', 0); assert false, 'count 0'; exception when raise_exception then null; end;
+  begin perform public.start_game(dev, 'Practica Uno', 'classic', 'mixed', 55); assert false, 'count 55'; exception when raise_exception then null; end;
+  -- aprendizaje con 15 imágenes
+  r := public.start_game(dev, 'Practica Uno', 'learning', 'mixed', 15);
+  assert (r->>'total')::int = 15, 'learning with 15 images, got ' || (r->>'total');
+  -- clásico con 20 imágenes: se juega completo y perfecto, pero NO entra al ranking
+  r := public.start_game(dev, 'Practica Uno', 'classic', 'mixed', 20);
+  g := (r->>'game_id')::uuid;
+  assert (r->>'total')::int = 20, 'classic with 20 images, got ' || (r->>'total');
+  for i in 1..20 loop
+    q := public.next_question(g, dev);
+    select is_ai into v_ai from public.questions where id = q->>'question_id';
+    if v_ai then n_ai := n_ai + 1; end if;
+    perform public.submit_answer(g, dev, q->>'question_id', case when v_ai then 'ai' else 'real' end, 900);
+  end loop;
+  assert n_ai = 10, 'balanced 10 AI / 10 real, got ' || n_ai;
+  assert (public.next_question(g, dev)->>'done')::boolean, 'done after 20';
+  r := public.finish_game(g, dev);
+  assert (r->>'total')::int = 20 and (r->>'correct')::int = 20, 'all 20 answered';
+  assert (r->>'score')::int > 1650, 'more points than a 10-image game';
+  assert not (r->>'ranked')::boolean and r->>'rank' is null, 'practice game is not ranked';
+  r := public.get_ranking('classic', null, 10, 0);
+  assert (r->>'total')::int = 2 and r->'rows'->0->>'name' = 'Tester Uno', 'ranking unchanged by practice game';
+  -- con la cantidad estándar (10) sí compite
+  r := public.start_game(dev, 'Practica Uno', 'classic', 'mixed', 10);
+  assert (select ranked from public.games where id = (r->>'game_id')::uuid), 'count 10 is ranked';
+  raise notice 'OK 6b cantidad de imágenes (5, 10, 15…): validación y partidas de práctica fuera del ranking';
+end $$;
+
 -- ---------- 7. Permisos del rol anon ----------
 set local role anon;
 do $$
